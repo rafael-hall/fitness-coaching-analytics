@@ -1,0 +1,80 @@
+version: 2
+
+models:
+  - name: int_set_logs__load_checked
+    description: >
+      Deduplicated sets enriched with student and exercise, with load typos
+      detected (load_check) and repaired where possible (load_kg).
+      load_kg_raw keeps the value as typed.
+    columns:
+      - name: set_log_id
+        data_tests: [unique, not_null]
+      - name: load_check
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ok, no_load, decimal_shift, excluded]
+      - name: load_kg
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0.5
+                max_value: 500
+
+  - name: int_student_activity
+    description: >
+      Activity window and behavioural churn per student. Churned = no workout
+      for `churn_inactivity_days` days (default 28) before the end of the data.
+    columns:
+      - name: student_id
+        data_tests: [unique, not_null]
+      - name: is_churned
+        data_tests: [not_null]
+
+  - name: int_student_weeks
+    description: Student x week spine with prorated planned sessions and sessions done.
+    columns:
+      - name: planned_sessions
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 7
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [student_id, week_start]
+
+unit_tests:
+  - name: load_typo_is_divided_by_ten
+    description: >
+      425 kg among sets around 42.5 kg is a missed decimal point and becomes
+      42.5; 4000 kg cannot be explained that way and is excluded.
+    model: int_set_logs__load_checked
+    given:
+      - input: ref('stg_app__set_logs')
+        rows:
+          - {set_log_id: 1, session_id: 1, workout_exercise_id: 7, set_number: 1, load_kg: 42.5, reps: 10}
+          - {set_log_id: 2, session_id: 1, workout_exercise_id: 7, set_number: 2, load_kg: 42.5, reps: 9}
+          - {set_log_id: 3, session_id: 2, workout_exercise_id: 7, set_number: 1, load_kg: 425, reps: 10}
+          - {set_log_id: 4, session_id: 2, workout_exercise_id: 7, set_number: 2, load_kg: 45, reps: 9}
+          - {set_log_id: 5, session_id: 2, workout_exercise_id: 7, set_number: 3, load_kg: 4000, reps: 8}
+          - {set_log_id: 6, session_id: 2, workout_exercise_id: 8, set_number: 1, load_kg: null, reps: 12}
+      - input: ref('stg_app__sessions')
+        rows:
+          - {session_id: 1, student_id: 100, session_date: 2026-01-05}
+          - {session_id: 2, student_id: 100, session_date: 2026-01-07}
+      - input: ref('stg_app__workout_exercises')
+        rows:
+          - {workout_exercise_id: 7, exercise_id: 1}
+          - {workout_exercise_id: 8, exercise_id: 23}
+    expect:
+      rows:
+        - {set_log_id: 1, load_kg: 42.5, load_check: ok}
+        - {set_log_id: 2, load_kg: 42.5, load_check: ok}
+        - {set_log_id: 3, load_kg: 42.5, load_check: decimal_shift}
+        - {set_log_id: 4, load_kg: 45, load_check: ok}
+        - {set_log_id: 5, load_kg: null, load_check: excluded}
+        - {set_log_id: 6, load_kg: null, load_check: no_load}

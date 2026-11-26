@@ -1,0 +1,139 @@
+version: 2
+
+models:
+  # ---------------------------------------------------------------- core
+  - name: dim_students
+    description: One row per student with cohort, churn status and early adherence.
+    columns:
+      - name: student_id
+        data_tests: [unique, not_null]
+      - name: cohort_month
+        data_tests: [not_null]
+      - name: early_adherence_rate
+        description: Sessions done / planned in the first 4 weeks of the first program.
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: tenure_days
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1000
+
+  - name: dim_exercises
+    description: Exercise library.
+    columns:
+      - name: exercise_id
+        data_tests: [unique, not_null]
+
+  - name: fct_set_logs
+    description: One row per set performed (deduplicated, loads repaired).
+    columns:
+      - name: set_log_id
+        data_tests: [unique, not_null]
+      - name: student_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_students')
+                field: student_id
+      - name: exercise_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_exercises')
+                field: exercise_id
+      - name: estimated_1rm_kg
+        description: Epley estimate; null above 12 reps and for unloaded exercises.
+
+  - name: fct_sessions
+    description: One row per workout performed, with volume and feedback.
+    columns:
+      - name: session_id
+        data_tests: [unique, not_null]
+      - name: rpe
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 10
+      - name: duration_minutes
+        data_tests:
+          - between:
+              arguments:
+                min_value: 1
+                max_value: 300
+
+  # ----------------------------------------------------------- analytics
+  - name: mart_weekly_adherence
+    description: Student x week adherence (sessions done / planned, capped at 1).
+    columns:
+      - name: adherence_rate
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [student_id, week_start]
+
+  - name: mart_exercise_progression
+    description: Weekly best estimated 1RM per student and exercise vs. their first week.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [student_id, exercise_id, week_start]
+
+  - name: mart_cohort_retention
+    description: Share of each signup cohort that trained in month N after signup.
+    columns:
+      - name: retention_rate
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [cohort_month, month_number]
+
+  - name: mart_pain_rate_monthly
+    description: Monthly pain rate among sessions with feedback, with the feedback rate.
+    columns:
+      - name: month_start
+        data_tests: [unique, not_null]
+      - name: pain_rate
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_exercise_pain_rate
+    description: >
+      Pain in the joint an exercise stresses, in sessions with vs. without the
+      exercise. relative_risk > 1 = worth reviewing (correlation only).
+    columns:
+      - name: exercise_id
+        data_tests: [unique, not_null]
+
+  - name: mart_data_quality
+    description: Scorecard of the problems found in the raw export and the action taken.
+    columns:
+      - name: check_name
+        data_tests: [unique, not_null]
+      - name: affected_rows
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 100000000
