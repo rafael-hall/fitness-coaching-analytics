@@ -1,0 +1,188 @@
+version: 2
+
+models:
+  - name: stg_app__students
+    description: One row per student, typed. Level is the one declared at signup.
+    columns:
+      - name: student_id
+        data_tests: [unique, not_null]
+      - name: signup_date
+        data_tests: [not_null]
+      - name: sex
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["F", "M"]
+      - name: experience_level_at_signup
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [beginner, intermediate, advanced]
+      - name: training_location
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [gym, home]
+      - name: goal
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [hypertrophy, fat_loss, strength, general_health]
+      - name: acquisition_channel
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [instagram, referral, organic_search, paid_ads]
+
+  - name: stg_app__exercises
+    description: Exercise library.
+    columns:
+      - name: exercise_id
+        data_tests: [unique, not_null]
+      - name: exercise_name
+        data_tests: [unique, not_null]
+      - name: stress_area
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [knee, lower_back, shoulder, none]
+
+  - name: stg_app__programs
+    description: Programs prescribed by the coach, one student each.
+    columns:
+      - name: program_id
+        data_tests: [unique, not_null]
+      - name: student_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_app__students')
+                field: student_id
+      - name: sessions_per_week
+        data_tests:
+          - between:
+              arguments:
+                min_value: 1
+                max_value: 7
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [active, completed, cancelled]
+
+  - name: stg_app__workouts
+    description: Workouts (A, B, C...) of a program, done in rotation.
+    columns:
+      - name: workout_id
+        data_tests: [unique, not_null]
+      - name: program_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__programs')
+                field: program_id
+
+  - name: stg_app__workout_exercises
+    description: Prescription of one exercise in a workout (sets, rep range, rest).
+    columns:
+      - name: workout_exercise_id
+        data_tests: [unique, not_null]
+      - name: exercise_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__exercises')
+                field: exercise_id
+      - name: workout_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__workouts')
+                field: workout_id
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [workout_id, exercise_position]
+
+  - name: stg_app__sessions
+    description: Workouts performed. A session without finished_at was abandoned.
+    columns:
+      - name: session_id
+        data_tests: [unique, not_null]
+      - name: student_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__students')
+                field: student_id
+      - name: workout_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__workouts')
+                field: workout_id
+
+  - name: stg_app__session_feedback
+    description: Optional end-of-session feedback.
+    columns:
+      - name: session_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_app__sessions')
+                field: session_id
+      - name: rpe
+        description: Rate of perceived exertion, 0 (rest) to 10 (maximal).
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 10
+      - name: pain_intensity
+        data_tests:
+          - between:
+              arguments:
+                min_value: 1
+                max_value: 10
+
+  - name: stg_app__set_logs
+    description: Logged sets, typed and deduplicated (first copy received wins).
+    columns:
+      - name: set_log_id
+        data_tests: [unique, not_null]
+      - name: session_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__sessions')
+                field: session_id
+      - name: reps
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 100
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [session_id, workout_exercise_id, set_number]
+
+unit_tests:
+  - name: set_logs_keep_first_copy_received
+    description: A sync retry must not double count a set; the earliest copy wins.
+    model: stg_app__set_logs
+    given:
+      - input: source('app', 'set_logs')
+        rows:
+          - {set_log_id: "1", session_id: "10", workout_exercise_id: "5", set_number: "1", load_kg: "40.0", reps: "10", logged_at: "2026-01-05 07:10:00", received_at: "2026-01-05 07:10:05"}
+          - {set_log_id: "2", session_id: "10", workout_exercise_id: "5", set_number: "2", load_kg: "40.0", reps: "9", logged_at: "2026-01-05 07:12:00", received_at: "2026-01-05 07:12:03"}
+          - {set_log_id: "3", session_id: "10", workout_exercise_id: "5", set_number: "1", load_kg: "40.0", reps: "10", logged_at: "2026-01-05 07:10:00", received_at: "2026-01-05 08:00:00"}
+    expect:
+      rows:
+        - {set_log_id: 1, set_number: 1, reps: 10}
+        - {set_log_id: 2, set_number: 2, reps: 9}

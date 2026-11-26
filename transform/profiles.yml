@@ -1,0 +1,9 @@
+fitness_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # The pipeline sets WAREHOUSE_PATH; the default works when running
+      # `dbt build` from inside transform/.
+      path: "{{ env_var('WAREHOUSE_PATH', '../data/warehouse.duckdb') }}"
+      threads: 2

@@ -1,0 +1,52 @@
+version: 2
+
+sources:
+  - name: app
+    description: >
+      Nightly CSV export of the coaching app, landed as text by the Python
+      loader (src/fitness_analytics/load.py). Nothing is typed or cleaned here.
+    schema: raw
+    loaded_at_field: cast(_loaded_at as timestamp)
+    tables:
+      - name: students
+        columns:
+          - name: student_id
+            data_tests: [unique, not_null]
+      - name: exercises
+        columns:
+          - name: exercise_id
+            data_tests: [unique, not_null]
+      - name: programs
+        columns:
+          - name: program_id
+            data_tests: [unique, not_null]
+      - name: workouts
+        columns:
+          - name: workout_id
+            data_tests: [unique, not_null]
+      - name: workout_exercises
+        columns:
+          - name: workout_exercise_id
+            data_tests: [unique, not_null]
+      - name: sessions
+        columns:
+          - name: session_id
+            data_tests: [unique, not_null]
+      - name: session_feedback
+        columns:
+          - name: session_id
+            data_tests: [unique, not_null]
+      - name: set_logs
+        description: >
+          One row per sync of a logged set. Known issue: offline sync retries
+          send the same set twice with a new set_log_id. The warning below
+          documents it; stg_app__set_logs removes the copies.
+        columns:
+          - name: set_log_id
+            data_tests: [unique, not_null]
+        data_tests:
+          - unique_combination:
+              arguments:
+                columns: [session_id, workout_exercise_id, set_number]
+              config:
+                severity: warn
