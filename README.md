@@ -4,14 +4,18 @@
 · **English** · [Português](README.pt-BR.md)
 
 End-to-end analytics project for a (fictional) **online strength-training
-coaching service**. A coach prescribes training programs, students follow them
-in an app and log every set. This repository turns that raw app export into
-tested, documented tables that answer business questions:
+coaching service**. A student signs up and sends an intake form; the coach
+grants access for a period, prescribes training programs and answers
+feedback; students follow the programs in an app and log every set. This
+repository turns that raw app export into tested, documented tables that
+answer business questions:
 
+- Where do new students drop off before their first workout? (**onboarding funnel**)
 - Are students training as planned? (**weekly adherence**)
 - Are they getting stronger? (**load progression per exercise**)
-- Who quits, and can we see it coming? (**retention cohorts and churn**)
-- Which exercises go with pain reports? (**pain rate**)
+- Who quits, why, and can we see it coming? (**retention cohorts, churn reasons, renewals**)
+- Which exercises go with pain, or get swapped? (**pain rate, substitutions**)
+- Is the coach keeping up? (**daily coach dashboard, waiting queue, response time**)
 
 All data is **synthetic**, produced by a seeded Python simulator. No real
 person, company or app is represented.
@@ -29,13 +33,22 @@ built into the generator. What the project shows is that the pipeline
 
 | | |
 |---|---|
-| ![Churn by early adherence](docs/img/churn_by_early_adherence.png) | ![Retention, January vs. other months](docs/img/retention_january_vs_rest.png) |
-| **Students who miss more than half of their first month churn 88% of the time** vs. 34% for the most consistent quartile: a 4-week check-in is the cheapest retention lever. | **January signups churn faster.** By month 6, 23% are still training vs. 52% of other cohorts. |
-| ![Strength gain by level](docs/img/strength_gain_by_level.png) | ![Pain relative risk](docs/img/pain_relative_risk.png) |
-| **Beginners gain ~32% estimated 1RM in 24 weeks**, intermediates ~7%, advanced ~2%, the expected diminishing returns. | **Pain is 2.4 to 4.5 times more frequent in the joint an exercise stresses** when that exercise is in the session: a review list for the coach (correlation, not diagnosis). |
+| ![Churn by early adherence](docs/img/churn_by_early_adherence.png) | ![Renewal by engagement](docs/img/renewal_by_engagement.png) |
+| **Students who do half or less of their first month churn 90% of the time** vs. 46% for the most consistent quartile: a 4-week check-in is the cheapest retention lever. | **Access renewal follows engagement.** 81% renew after 9+ workouts in the last 28 days of the period; nobody renews after zero. |
+| ![Onboarding funnel](docs/img/onboarding_funnel.png) | ![Coach response time](docs/img/coach_response_time.png) |
+| **88% of signups reach a first workout.** The biggest loss is before the intake form; paid ads convert worst (80% vs. 95% for organic search). | **Replies slow down as the business grows**: from 19 h to 30 h for regular feedback and from 8 h to 13 h for pain reports, while active students went from 32 to 206 a month. |
+| ![Retention, January vs. other months](docs/img/retention_january_vs_rest.png) | ![Strength gain by level](docs/img/strength_gain_by_level.png) |
+| **January signups fade faster.** By month 6, 17% are still training vs. 35% of other cohorts. | **Beginners gain ~33% estimated 1RM in 24 weeks**, intermediates ~8%, advanced ~2%: the expected diminishing returns. |
+| ![Pain relative risk](docs/img/pain_relative_risk.png) | |
+| **Pain is 2.6 to 4.9 times more frequent in the joint an exercise stresses** when that exercise is in the session: a review list for the coach (correlation, not diagnosis). | |
+
+**Exercise substitutions:** 6% of sets are done on a listed alternative,
+rising to 15% for barbell and machine exercises at peak gym hours (vs. 4%
+off-peak) and to 37% in the three weeks after pain in the joint the
+exercise stresses.
 
 **Data quality**, measured against the ground truth of the injected errors:
-**100%** of the 3,979 duplicate set logs removed and **100%** of the 672 load
+**100%** of the 2,590 duplicate set logs removed and **100%** of the 428 load
 typos (42.5 kg typed as 425) detected and repaired, with **zero false positives**.
 
 ---
@@ -46,7 +59,7 @@ typos (42.5 kg typed as 425) detected and repaired, with **zero false positives*
 flowchart LR
     G["Python simulator<br/>(seeded)"] -->|CSV export<br/>+ injected errors| L["Loader<br/>raw.* (all text)"]
     L --> S["dbt staging<br/>type · rename · dedupe"]
-    S --> I["dbt intermediate<br/>load checks · activity · weeks"]
+    S --> I["dbt intermediate<br/>load checks · activity · calendar"]
     I --> M["dbt marts<br/>dims · facts · analytics"]
     M --> C["Charts<br/>+ ad-hoc analyses"]
 ```
@@ -54,40 +67,50 @@ flowchart LR
 | Layer | Where | What it does |
 |---|---|---|
 | Source model | [`sql/source_schema.sql`](sql/source_schema.sql) | The app's operational schema: keys, foreign keys, check constraints. The generator's output is tested against it. |
-| Generate | [`src/fitness_analytics/simulate.py`](src/fitness_analytics/simulate.py) | Students, programs, sessions, sets and feedback, with realistic behaviour (below). |
+| Generate | [`src/fitness_analytics/simulate.py`](src/fitness_analytics/simulate.py) | Students from signup to their last workout, with realistic behaviour (below). |
 | Dirty | [`anomalies.py`](src/fitness_analytics/anomalies.py) | Injects sync duplicates and decimal-point typos and writes a manifest of what it injected. |
 | Extract-Load | [`load.py`](src/fitness_analytics/load.py) | Lands every CSV in `raw.*` as text, untouched. |
-| Transform | [`transform/`](transform/) | dbt: `staging` → `intermediate` → `marts`, with 131 data tests and unit tests. |
+| Transform | [`transform/`](transform/) | dbt: `staging` → `intermediate` → `marts`, with 195 data tests and unit tests. |
 | Analyse | [`transform/analyses/`](transform/analyses/) · [`reports/`](reports/make_charts.py) | Business questions in SQL and the charts above. |
 
 ### Source data model
 
 ```mermaid
 erDiagram
+    students ||--o{ intake_submissions : sends
+    students ||--o{ coaching_access : "is granted"
     students ||--o{ programs : "is prescribed"
-    programs ||--|{ workouts : "A, B, C..."
+    programs ||--|{ workouts : "A, B, C... (+ extra)"
     workouts ||--|{ workout_exercises : prescribes
+    workout_exercises ||--o{ workout_exercise_alternatives : "may swap for"
     exercises ||--o{ workout_exercises : "used in"
     students ||--o{ sessions : performs
     workouts ||--o{ sessions : "performed as"
     sessions ||--o{ set_logs : logs
     workout_exercises ||--o{ set_logs : "set of"
-    sessions ||--o| session_feedback : "optional"
+    sessions ||--o| session_feedback : "optional, answered by the coach"
 ```
 
 ### Marts
 
 | Model | Grain | Answers |
 |---|---|---|
-| `dim_students` | student | cohort, churn status, tenure, adherence in the first 28 days |
+| `dim_students` | student | onboarding dates, wait for the first program, lifecycle (why they left), tenure, first-month adherence |
 | `dim_exercises` | exercise | library attributes, joint it stresses |
-| `fct_sessions` | session | volume, duration, completion, RPE, pain |
-| `fct_set_logs` | set | clean load, reps, estimated 1RM (Epley) |
-| `mart_weekly_adherence` | student × week | sessions done / planned (prorated) |
+| `fct_sessions` | session | volume, duration, completion, extra workout, sets logged, RPE, pain |
+| `fct_set_logs` | set | exercise actually performed, clean load, reps, estimated 1RM (Epley) |
+| `fct_feedback` | feedback | needs attention, hours to read, reply and resolve, handling status |
+| `mart_onboarding_funnel` | channel × stage | signup → intake → access → program → first workout: conversion and days between steps |
+| `mart_weekly_adherence` | student × week | sessions done / planned (rotation or fixed days, only with valid access) |
 | `mart_exercise_progression` | student × exercise × week | best estimated 1RM vs. the first week |
 | `mart_cohort_retention` | cohort × month | share of the cohort training in month N |
+| `mart_access_renewals` | access period | renewed, not renewed, kept open, revoked; workouts in its last 28 days |
+| `mart_exercise_substitution` | exercise | swap rate overall, at peak hours and after pain; most common replacement |
 | `mart_pain_rate_monthly` | month | pain rate, with the feedback rate next to it |
 | `mart_exercise_pain_rate` | exercise | relative risk of pain in the stressed joint |
+| `mart_coach_daily_snapshot` | day | the coach's home screen each day: active students, waiting for the coach, programs ending in 7 days, workouts this week, recent signups and intake forms |
+| `mart_coach_queue` | student | who waits for access, a first program or a new one, longest wait first |
+| `mart_coach_response_monthly` | month | feedback needing attention, replies, median hours to reply (pain first), pending |
 | `mart_data_quality` | check | what was wrong in the raw data and what was done |
 
 ---
@@ -120,6 +143,16 @@ The generator ([`simulate.py`](src/fitness_analytics/simulate.py)) is a
 week-by-week simulation driven by one `random.Random(seed)`, so a seed always
 produces exactly the same dataset (a test checks this).
 
+- **Onboarding.** Signup → intake form (paid-ads signups drop off more) →
+  access granted by the coach → first program. The coach is never instant,
+  never works on Sundays and gets slower as the business grows.
+- **Access and renewals.** Access is granted for 1 to 12 months. At the end
+  the student renews with a probability that grows with how much they trained
+  in the previous weeks; some renew late, the coach sometimes keeps an access
+  open after it expires or ends one early.
+- **Programs.** 4 to 12 weeks, in rotation (A → B → C) or on fixed weekdays,
+  sometimes with an extra workout outside the plan. Exercises may list up to
+  two alternatives.
 - **Strength.** Each student × exercise has a hidden one-rep max that grows
   with every session, with diminishing returns towards a ceiling that depends
   on level, and decays after breaks of more than 2 weeks. Reps per set come
@@ -128,14 +161,18 @@ produces exactly the same dataset (a test checks this).
   practical increment when every set reaches the top of the rep range, and
   back off when the first set misses the bottom. Loads are multiples of real
   plate and dumbbell steps.
-- **Adherence.** Each student has a latent consistency. Weekly attendance
-  decays over time and drops during the holidays and after pain.
-- **Churn.** A weekly dropout risk that rises with weak weeks, pain and low
-  consistency, and depends on the acquisition channel (referrals stay longer,
-  paid ads churn more) and on the signup month.
-- **Feedback.** Optional and skipped more over time; pain is more likely for
-  students with an injury history and in sessions with joint-stressing
-  exercises.
+- **Substitutions.** Students swap an exercise for a listed alternative when
+  barbells and machines are taken at peak hours, and much more often when the
+  joint it stresses has been sore.
+- **Adherence and churn.** Each student has a latent consistency. Weekly
+  attendance decays over time and drops during the holidays and after pain;
+  the weekly risk of quitting rises with weak weeks and pain and depends on
+  the acquisition channel and on the signup month.
+- **Optional logging.** A workout can be finished without logging any set, a
+  load can be left at zero, pain can be reported without saying where.
+- **Feedback.** Optional and skipped more over time. The coach reads and
+  answers feedback with pain or a comment (pain first) and closes the rest in
+  a weekly batch.
 - **Dirty data.** About 1% of set logs are re-sent by a "sync retry" and
   0.2% of loads lose their decimal point. The ids go to
   `data/export/_anomalies.json`.
@@ -147,7 +184,7 @@ produces exactly the same dataset (a test checks this).
 - **DuckDB instead of a Postgres server.** The whole warehouse is one file,
   so anyone can clone and run the project in a minute, and CI needs no
   service container. The SQL is ANSI-style, and the source schema runs on
-  Postgres almost unchanged.
+  Postgres unchanged.
 - **dbt for transformations.** Lineage, documentation and tests live next to
   the SQL. Layers follow the dbt convention: `staging` (1:1 with sources,
   typed), `intermediate` (reusable logic), `marts` (business-facing).
@@ -158,29 +195,35 @@ produces exactly the same dataset (a test checks this).
   raw problem as a *warning* rather than hiding it.
 - **Repair typos only when the fix is unambiguous.** A load above 3× the
   student's median for that exercise is an outlier. It is divided by 10 if
-  that brings it back into range, otherwise excluded. Thresholds are dbt
-  `vars`.
-- **Behavioural churn.** The export has no billing data, so a student is
-  churned after 28 days without training (configurable). Recent students are
-  censored, not counted as retained or churned.
-- **Adherence that is fair to the student.** Planned sessions are prorated
-  when a program starts mid-week. Extra sessions are capped at 100% so they
-  don't hide missed weeks. The adherence window of a churned student ends at
-  the last workout, so churn is not counted twice. Early adherence always
-  uses the full first 28 days, which avoids a bias where someone who trains
-  one week and quits would look 100% adherent.
-- **Pain rate on sessions with feedback only**, with the feedback rate shown
-  next to it, because feedback is optional.
+  that brings it back into range, otherwise excluded. A load of zero means
+  "not informed", not 0 kg. Thresholds are dbt `vars`.
+- **Analyse the exercise actually performed.** When a set was done on an
+  alternative, strength and pain analyses use the alternative; substitution
+  analysis keeps the prescribed one.
+- **A calendar of planned sessions.** Planned sessions come from a student ×
+  day calendar: a rotation is prorated (sessions per week / 7), fixed days
+  count 1 on their weekdays, extra workouts are never planned, and days
+  without valid access (a gap between two access periods) don't count as
+  missed. The calendar runs to the end of the data, so a student who quits
+  inside the first month is measured over the full 28 days.
+- **Churn with a reason.** A student is churned after 28 days without
+  training (configurable). Access data then tells why: stopped training while
+  still having access, access not renewed, or access ended by the coach.
+  Recent students are censored, not counted as retained or churned.
+- **Rates with the right denominator.** Pain rate uses sessions with feedback
+  (feedback is optional) and shows the feedback rate next to it; the funnel
+  leaves out signups younger than 30 days; feedback still unanswered at the
+  end of the data is "pending", not dropped.
 
 ## Tests
 
 | Kind | Where | Examples |
 |---|---|---|
 | dbt generic tests | `models/**/_*.yml` | unique, not_null, relationships, accepted_values, custom `between` and `unique_combination` |
-| dbt singular tests | [`transform/tests/`](transform/tests/) | no session before signup, no overlapping programs, sessions inside the program period, volume reconciles between facts |
-| dbt unit tests | `_app__models.yml`, `_int__models.yml` | dedup keeps the first copy; 425 → 42.5 and 4000 → excluded |
-| Source contract | [`tests/test_source_schema.py`](tests/test_source_schema.py) | generated data satisfies every constraint; duplicates violate it |
-| Generator | [`tests/test_generator.py`](tests/test_generator.py) | determinism, invariants, loads go up for students who keep training |
+| dbt singular tests | [`transform/tests/`](transform/tests/) | no session before signup or without valid access, no overlapping programs or access periods, onboarding steps in order, swaps only to listed alternatives, fixed-day workouts on their weekdays, volume reconciles between facts |
+| dbt unit tests | `_app__models.yml`, `_int__models.yml` | dedup keeps the first copy; 425 → 42.5, 4000 → excluded, 0 → not informed |
+| Source contract | [`tests/test_source_schema.py`](tests/test_source_schema.py) | generated data satisfies every constraint; duplicates, huge loads and invalid feedback violate it |
+| Generator | [`tests/test_generator.py`](tests/test_generator.py) | determinism, onboarding order, valid access, fixed days, coach timestamps, loads go up for students who keep training |
 | End to end | [`tests/test_pipeline.py`](tests/test_pipeline.py) | full pipeline; cleaning recall ≥ 95% and false positives ≤ 5% against the manifest |
 
 ## What I would do in production
@@ -191,7 +234,7 @@ produces exactly the same dataset (a test checks this).
 - Postgres or a cloud warehouse as the target, and a semantic layer or a BI
   model (Power BI) on top of the marts.
 - Survival analysis (Kaplan-Meier) instead of plain churn rates to handle
-  censoring.
+  censoring, and a churn-risk score from first-month adherence.
 
 ## Project layout
 

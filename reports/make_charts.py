@@ -9,6 +9,7 @@ from pathlib import Path
 
 import duckdb
 import matplotlib
+import matplotlib.dates
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -201,6 +202,131 @@ def pain(con) -> None:
     _save(fig, "pain_relative_risk.png", left=0.36)
 
 
+def _bar_labels(ax, bars, values, fmt: str, horizontal: bool = False) -> None:
+    for bar, value in zip(bars, values, strict=True):
+        if horizontal:
+            xy = (bar.get_width(), bar.get_y() + bar.get_height() / 2)
+            ax.annotate(
+                fmt.format(value),
+                xy,
+                xytext=(4, 0),
+                textcoords="offset points",
+                color=TEXT,
+                fontsize=9,
+                va="center",
+            )
+        else:
+            xy = (bar.get_x() + bar.get_width() / 2, bar.get_height())
+            ax.annotate(
+                fmt.format(value),
+                xy,
+                xytext=(0, 4),
+                textcoords="offset points",
+                ha="center",
+                color=TEXT,
+                fontsize=10,
+            )
+
+
+def funnel(con) -> None:
+    rows = con.sql(
+        """
+        select stage, share_of_signups from marts.mart_onboarding_funnel
+        where acquisition_channel = 'all' order by stage_order desc
+        """
+    ).fetchall()
+    names = {
+        "signed_up": "Signed up",
+        "intake_submitted": "Intake form sent",
+        "access_granted": "Access granted",
+        "program_assigned": "Program assigned",
+        "first_workout": "First workout",
+    }
+    labels = [names[s] for s, _ in rows]
+    values = [v for _, v in rows]
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    bars = ax.barh(labels, values, color=SERIES[0], height=0.55)
+    _bar_labels(ax, bars, values, "{:.0%}", horizontal=True)
+    ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+    ax.set_xlim(0, 1.1)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    _style(
+        ax,
+        "Most drop-off happens before the intake form",
+        "Share of signups reaching each onboarding step (signups 30+ days old)",
+    )
+    ax.grid(axis="y", visible=False)
+    _save(fig, "onboarding_funnel.png", left=0.24)
+
+
+def renewals(con) -> None:
+    rows = con.sql(
+        """
+        select case when sessions_last_28_days = 0 then '0'
+                    when sessions_last_28_days <= 4 then '1-4'
+                    when sessions_last_28_days <= 8 then '5-8'
+                    else '9+' end as bucket,
+               avg((outcome = 'renewed')::int)
+        from marts.mart_access_renewals
+        where outcome in ('renewed', 'not_renewed')
+        group by 1 order by 1
+        """
+    ).fetchall()
+    labels = [b for b, _ in rows]
+    values = [v for _, v in rows]
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    bars = ax.bar(labels, values, color=SERIES[0], width=0.55)
+    _bar_labels(ax, bars, values, "{:.0%}")
+    _percent_axis(ax)
+    ax.set_ylim(0, 1)
+    ax.set_xlabel("Workouts in the last 28 days of the access period", color=TEXT_2, fontsize=9)
+    _style(
+        ax,
+        "Students who keep training renew",
+        "Renewal rate of access periods, by workouts done before they ended",
+    )
+    _save(fig, "renewal_by_engagement.png")
+
+
+def coach_response(con) -> None:
+    rows = con.sql(
+        """
+        select month_start, median_hours_to_reply_pain, median_hours_to_reply_other
+        from marts.mart_coach_response_monthly
+        where median_hours_to_reply_pain is not null
+        order by month_start
+        """
+    ).fetchall()
+    months = [r[0] for r in rows]
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    series = (("Other feedback", 2), ("Pain reports", 1))
+    for color, (label, index) in zip(SERIES, series, strict=False):
+        ys = [r[index] for r in rows]
+        ax.plot(months, ys, color=color, linewidth=2, marker="o", markersize=3)
+        ax.annotate(
+            f"{label}\n{ys[-1]:.0f} h",
+            (months[-1], ys[-1]),
+            xytext=(8, 0),
+            textcoords="offset points",
+            color=TEXT,
+            fontsize=9,
+            va="center",
+        )
+    ax.legend(
+        [s[0] for s in series], frameon=False, fontsize=9, labelcolor=TEXT_2, loc="upper left"
+    )
+    ax.set_ylim(bottom=0)
+    ax.set_ylabel("Median hours to reply", color=TEXT_2, fontsize=9)
+    ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b %y"))
+    _style(
+        ax,
+        "Replies slow down as the business grows",
+        "Median hours from feedback to the coach's reply, by month",
+    )
+    _save(fig, "coach_response_time.png")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(WAREHOUSE), read_only=True) as con:
@@ -208,6 +334,9 @@ def main() -> None:
         early_adherence(con)
         strength(con)
         pain(con)
+        funnel(con)
+        renewals(con)
+        coach_response(con)
     print(f"Charts written to {OUT}")
 
 
