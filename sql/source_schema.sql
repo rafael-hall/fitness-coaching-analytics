@@ -169,3 +169,14 @@ create table session_feedback (
     check (replied_at is null or replied_at >= submitted_at),
     check (resolved_at is null or resolved_at >= submitted_at)
 );
+
+-- Short in-app banner campaigns the coach schedules on a tab of the app
+-- (text only: a title and a period).
+create table in_app_banners (
+    banner_id  integer primary key,
+    placement  varchar not null check (placement in ('workouts_tab', 'courses_tab')),
+    title      varchar not null,
+    starts_on  date    not null,
+    ends_on    date    not null,
+    check (ends_on >= starts_on)
+);

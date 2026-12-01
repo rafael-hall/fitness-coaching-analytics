@@ -18,6 +18,9 @@ thing, so the analytics layer has something meaningful to find:
   pain can be reported without saying where;
 * the coach answers feedback that needs attention (pain or a comment) and
   closes the rest in a weekly batch; answers get slower as the business grows;
+* the coach runs short in-app banner campaigns; a training challenge on the
+  workouts tab nudges attendance a little, a banner on the courses tab does
+  not (a natural placebo for the campaign analysis);
 * adherence starts high and decays, dips in the holidays and after pain; the
   weekly risk of quitting grows after weak weeks and pain, and depends on the
   acquisition channel and on the signup month.
@@ -119,6 +122,7 @@ TABLE_COLUMNS: dict[str, list[str]] = {
         "logged_at",
         "received_at",
     ],
+    "in_app_banners": ["banner_id", "placement", "title", "starts_on", "ends_on"],
     "session_feedback": [
         "session_id",
         "rpe",
@@ -264,6 +268,7 @@ class Simulator:
         self.tables: dict[str, list[Row]] = {name: [] for name in TABLE_COLUMNS}
         self._ids: dict[str, int] = dict.fromkeys(TABLE_COLUMNS, 0)
         self._end_ts = datetime.combine(config.end_date, time(23, 59, 59))
+        self._challenge_weeks = self._plan_banners()
 
     def _next_id(self, table: str) -> int:
         self._ids[table] += 1
@@ -292,6 +297,33 @@ class Simulator:
         if done.weekday() == 6:
             done += timedelta(days=1)
         return done
+
+    def _plan_banners(self) -> set[date]:
+        """Schedule banner campaigns; returns the Mondays covered by a workouts-tab challenge.
+
+        Uses its own random stream so campaigns don't shift the rest of the simulation.
+        """
+        rng = random.Random(self.cfg.seed + 2)
+        challenge_weeks: set[date] = set()
+        start = self.cfg.start_date + timedelta(days=(7 - self.cfg.start_date.weekday()) % 7)
+        cursor = start + timedelta(weeks=3)
+        while cursor + timedelta(weeks=2) <= self.cfg.end_date:
+            placement = "workouts_tab" if rng.random() < 0.5 else "courses_tab"
+            weeks = rng.choice([1, 2])
+            ends = cursor + timedelta(days=7 * weeks - 1)
+            self.tables["in_app_banners"].append(
+                {
+                    "banner_id": self._next_id("in_app_banners"),
+                    "placement": placement,
+                    "title": "Training challenge" if placement == "workouts_tab" else "New lessons",
+                    "starts_on": cursor,
+                    "ends_on": ends,
+                }
+            )
+            if placement == "workouts_tab":
+                challenge_weeks.update(cursor + timedelta(weeks=w) for w in range(weeks))
+            cursor = ends + timedelta(days=1) + timedelta(weeks=rng.randint(1, 3))
+        return challenge_weeks
 
     def _within_data(self, moment: datetime | None) -> datetime | None:
         return moment if moment is not None and moment <= self._end_ts else None
@@ -520,6 +552,8 @@ class Simulator:
             p *= 0.55
         elif week_start.month == 7:
             p *= 0.9
+        if week_start in self._challenge_weeks:
+            p *= 1.08  # a challenge banner nudges attendance
         if pain_until is not None and week_start <= pain_until:
             p *= 0.75
         return _clip(p + self.rng.gauss(0, 0.08), 0.02, 0.98)
