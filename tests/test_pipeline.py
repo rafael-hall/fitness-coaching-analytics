@@ -42,8 +42,8 @@ def test_load_typos_are_found_without_false_alarms(warehouse):
     flagged = {
         row[0]
         for row in con.execute(
-            "select set_log_id from marts.fct_set_logs where load_check <> 'ok' "
-            "and load_check <> 'no_load'"
+            "select set_log_id from marts.fct_set_logs "
+            "where load_check in ('decimal_shift', 'excluded')"
         ).fetchall()
     }
     assert typos

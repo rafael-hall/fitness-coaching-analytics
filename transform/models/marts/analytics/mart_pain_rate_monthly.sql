@@ -14,6 +14,7 @@ select
     count(*) filter (where pain_area = 'lower_back') as pain_lower_back,
     count(*) filter (where pain_area = 'shoulder') as pain_shoulder,
     count(*) filter (where pain_area = 'other') as pain_other,
+    count(*) filter (where had_pain and pain_area is null) as pain_area_not_informed,
     round(avg(pain_intensity), 2) as avg_pain_intensity
 from {{ ref('fct_sessions') }}
 group by month_start

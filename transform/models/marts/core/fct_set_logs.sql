@@ -3,6 +3,8 @@ select
     sets.session_id,
     sets.student_id,
     sets.exercise_id,
+    sets.prescribed_exercise_id,
+    sets.is_substituted,
     sets.workout_exercise_id,
     sets.session_date,
     sets.set_number,
