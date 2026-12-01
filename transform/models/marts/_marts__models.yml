@@ -23,6 +23,17 @@ models:
                 min_value: 0
                 max_value: 1000
 
+      - name: lifecycle_status
+        data_tests:
+          - not_null
+      - name: hours_waiting_for_first_program
+        description: Hours from the later of intake and access to the first program.
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 2000
+
   - name: dim_exercises
     description: Exercise library.
     columns:
@@ -50,6 +61,29 @@ models:
                 field: exercise_id
       - name: estimated_1rm_kg
         description: Epley estimate; null above 12 reps and for unloaded exercises.
+
+  - name: fct_feedback
+    description: One row per feedback with the coach's handling (read, reply, resolve).
+    columns:
+      - name: session_id
+        data_tests: [unique, not_null]
+      - name: handling_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [pending, replied, resolved_without_reply]
+      - name: hours_to_reply
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 5000
+      - name: hours_to_resolve
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 5000
 
   - name: fct_sessions
     description: One row per workout performed, with volume and feedback.
@@ -125,6 +159,95 @@ models:
     columns:
       - name: exercise_id
         data_tests: [unique, not_null]
+
+  - name: mart_onboarding_funnel
+    description: >
+      Signup -> intake -> access -> first program -> first workout, overall
+      ('all') and by channel, for signups at least 30 days old.
+    columns:
+      - name: share_of_signups
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: conversion_from_previous
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [acquisition_channel, stage]
+
+  - name: mart_access_renewals
+    description: One row per access period with its outcome and engagement before it ended.
+    columns:
+      - name: access_id
+        data_tests: [unique, not_null]
+      - name: outcome
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [renewed, not_renewed, kept_open, revoked, pending]
+      - name: renewal_gap_days
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 60
+
+  - name: mart_exercise_substitution
+    description: Substitution rate per prescribed exercise, at peak hours and after pain.
+    columns:
+      - name: exercise_id
+        data_tests: [unique, not_null]
+      - name: substitution_rate
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_coach_response_monthly
+    description: Monthly coach workload and response time (pain first).
+    columns:
+      - name: month_start
+        data_tests: [unique, not_null]
+
+  - name: mart_coach_daily_snapshot
+    description: >
+      The coach's home screen for every day: active students, students
+      waiting for the coach, programs ending in 7 days, workouts this week and
+      recent signups and intake forms.
+    columns:
+      - name: day
+        data_tests: [unique, not_null]
+      - name: active_students
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 100000
+
+  - name: mart_coach_queue
+    description: Students waiting for the coach at the end of the data, longest wait first.
+    columns:
+      - name: student_id
+        data_tests: [unique, not_null]
+      - name: waiting_for
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [access, first_program, new_program]
+      - name: days_waiting
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1000
 
   - name: mart_data_quality
     description: Scorecard of the problems found in the raw export and the action taken.
