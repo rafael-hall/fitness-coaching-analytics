@@ -34,21 +34,28 @@ built into the generator. What the project shows is that the pipeline
 | | |
 |---|---|
 | ![Churn by early adherence](docs/img/churn_by_early_adherence.png) | ![Renewal by engagement](docs/img/renewal_by_engagement.png) |
-| **Students who do half or less of their first month churn 90% of the time** vs. 46% for the most consistent quartile: a 4-week check-in is the cheapest retention lever. | **Access renewal follows engagement.** 81% renew after 9+ workouts in the last 28 days of the period; nobody renews after zero. |
+| **Students who do half or less of their first month churn 86% of the time** vs. 46% for the most consistent quartile: a 4-week check-in is the cheapest retention lever. | **Access renewal follows engagement.** 80% renew after 9+ workouts in the last 28 days of the period; nobody renews after zero. |
 | ![Onboarding funnel](docs/img/onboarding_funnel.png) | ![Coach response time](docs/img/coach_response_time.png) |
-| **88% of signups reach a first workout.** The biggest loss is before the intake form; paid ads convert worst (80% vs. 95% for organic search). | **Replies slow down as the business grows**: from 19 h to 30 h for regular feedback and from 8 h to 13 h for pain reports, while active students went from 32 to 206 a month. |
+| **85% of signups reach a first workout.** The biggest loss is before the intake form; referrals convert best (89%), paid ads and organic search worst (79%). | **Replies slow down as the business grows**: from 21 h to 29 h for regular feedback and from 5 h to 13 h for pain reports, while active students went from 28 to 213 a month. |
 | ![Retention, January vs. other months](docs/img/retention_january_vs_rest.png) | ![Strength gain by level](docs/img/strength_gain_by_level.png) |
-| **January signups fade faster.** By month 6, 17% are still training vs. 35% of other cohorts. | **Beginners gain ~33% estimated 1RM in 24 weeks**, intermediates ~8%, advanced ~2%: the expected diminishing returns. |
+| **January signups fade faster.** By month 6, 23% are still training vs. 39% of other cohorts. | **Beginners gain ~33% estimated 1RM in 24 weeks**, intermediates ~9%, advanced ~2%: the expected diminishing returns. |
 | ![Pain relative risk](docs/img/pain_relative_risk.png) | |
-| **Pain is 2.6 to 4.9 times more frequent in the joint an exercise stresses** when that exercise is in the session: a review list for the coach (correlation, not diagnosis). | |
+| **Pain is 3.0 to 4.4 times more frequent in the joint an exercise stresses** when that exercise is in the session: a review list for the coach (correlation, not diagnosis). | |
 
 **Exercise substitutions:** 6% of sets are done on a listed alternative,
-rising to 15% for barbell and machine exercises at peak gym hours (vs. 4%
-off-peak) and to 37% in the three weeks after pain in the joint the
+rising to 14% for barbell and machine exercises at peak gym hours (vs. 4%
+off-peak) and to 36% in the three weeks after pain in the joint the
 exercise stresses.
 
+**Banner campaigns:** a training-challenge banner on the workouts tab lifts
+workouts per active student by about 3.5% vs. the weeks before it, against
+0.3% for banners on the courses tab (the placebo): a net effect of about 3
+points. A plain before/after hides it: the two campaigns that touch the
+year-end holidays show −39% and +22% from seasonality alone, so they are
+flagged and left out.
+
 **Data quality**, measured against the ground truth of the injected errors:
-**100%** of the 2,590 duplicate set logs removed and **100%** of the 428 load
+**100%** of the 2,734 duplicate set logs removed and **99.5%** of the 443 load
 typos (42.5 kg typed as 425) detected and repaired, with **zero false positives**.
 
 ---
@@ -70,7 +77,7 @@ flowchart LR
 | Generate | [`src/fitness_analytics/simulate.py`](src/fitness_analytics/simulate.py) | Students from signup to their last workout, with realistic behaviour (below). |
 | Dirty | [`anomalies.py`](src/fitness_analytics/anomalies.py) | Injects sync duplicates and decimal-point typos and writes a manifest of what it injected. |
 | Extract-Load | [`load.py`](src/fitness_analytics/load.py) | Lands every CSV in `raw.*` as text, untouched. |
-| Transform | [`transform/`](transform/) | dbt: `staging` → `intermediate` → `marts`, with 195 data tests and unit tests. |
+| Transform | [`transform/`](transform/) | dbt: `staging` → `intermediate` → `marts`, with 208 data tests and unit tests. |
 | Analyse | [`transform/analyses/`](transform/analyses/) · [`reports/`](reports/make_charts.py) | Business questions in SQL and the charts above. |
 
 ### Source data model
@@ -89,6 +96,7 @@ erDiagram
     sessions ||--o{ set_logs : logs
     workout_exercises ||--o{ set_logs : "set of"
     sessions ||--o| session_feedback : "optional, answered by the coach"
+    in_app_banners
 ```
 
 ### Marts
@@ -111,6 +119,7 @@ erDiagram
 | `mart_coach_daily_snapshot` | day | the coach's home screen each day: active students, waiting for the coach, programs ending in 7 days, workouts this week, recent signups and intake forms |
 | `mart_coach_queue` | student | who waits for access, a first program or a new one, longest wait first |
 | `mart_coach_response_monthly` | month | feedback needing attention, replies, median hours to reply (pain first), pending |
+| `mart_banner_campaigns` | banner | workouts per active student per week during the campaign vs. before; courses-tab banners as placebo; holiday windows flagged |
 | `mart_data_quality` | check | what was wrong in the raw data and what was done |
 
 ---
@@ -168,6 +177,9 @@ produces exactly the same dataset (a test checks this).
   attendance decays over time and drops during the holidays and after pain;
   the weekly risk of quitting rises with weak weeks and pain and depends on
   the acquisition channel and on the signup month.
+- **Banner campaigns.** Every few weeks the coach runs a one- or two-week
+  text banner: a training challenge on the workouts tab nudges attendance a
+  little; a banner on the courses tab does not.
 - **Optional logging.** A workout can be finished without logging any set, a
   load can be left at zero, pain can be reported without saying where.
 - **Feedback.** Optional and skipped more over time. The coach reads and
@@ -220,7 +232,7 @@ produces exactly the same dataset (a test checks this).
 | Kind | Where | Examples |
 |---|---|---|
 | dbt generic tests | `models/**/_*.yml` | unique, not_null, relationships, accepted_values, custom `between` and `unique_combination` |
-| dbt singular tests | [`transform/tests/`](transform/tests/) | no session before signup or without valid access, no overlapping programs or access periods, onboarding steps in order, swaps only to listed alternatives, fixed-day workouts on their weekdays, volume reconciles between facts |
+| dbt singular tests | [`transform/tests/`](transform/tests/) | no session before signup or without valid access, no overlapping programs or access periods, onboarding steps in order, swaps only to listed alternatives, one banner per tab at a time, fixed-day workouts on their weekdays, volume reconciles between facts |
 | dbt unit tests | `_app__models.yml`, `_int__models.yml` | dedup keeps the first copy; 425 → 42.5, 4000 → excluded, 0 → not informed |
 | Source contract | [`tests/test_source_schema.py`](tests/test_source_schema.py) | generated data satisfies every constraint; duplicates, huge loads and invalid feedback violate it |
 | Generator | [`tests/test_generator.py`](tests/test_generator.py) | determinism, onboarding order, valid access, fixed days, coach timestamps, loads go up for students who keep training |

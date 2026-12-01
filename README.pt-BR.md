@@ -34,21 +34,28 @@ brutos com problemas, com testes comprovando cada etapa.
 | | |
 |---|---|
 | ![Churn pela aderência inicial](docs/img/churn_by_early_adherence.png) | ![Renovação pela frequência](docs/img/renewal_by_engagement.png) |
-| **Quem faz metade ou menos dos treinos do primeiro mês desiste em 90% dos casos**, contra 46% no quartil mais assíduo: um contato na 4ª semana é a ação de retenção mais barata. | **A renovação acompanha a frequência.** 81% renovam depois de 9 ou mais treinos nos últimos 28 dias do período; ninguém renova sem treinar. |
+| **Quem faz metade ou menos dos treinos do primeiro mês desiste em 86% dos casos**, contra 46% no quartil mais assíduo: um contato na 4ª semana é a ação de retenção mais barata. | **A renovação acompanha a frequência.** 80% renovam depois de 9 ou mais treinos nos últimos 28 dias do período; ninguém renova sem treinar. |
 | ![Funil de entrada](docs/img/onboarding_funnel.png) | ![Tempo de resposta do treinador](docs/img/coach_response_time.png) |
-| **88% dos cadastros chegam ao primeiro treino.** A maior perda é antes do formulário inicial; anúncio pago converte menos (80%, contra 95% da busca orgânica). | **As respostas ficam mais lentas conforme o negócio cresce**: de 19 h para 30 h nos feedbacks comuns e de 8 h para 13 h nos relatos de dor, enquanto os alunos ativos foram de 32 para 206 por mês. |
+| **85% dos cadastros chegam ao primeiro treino.** A maior perda é antes do formulário inicial; indicação converte mais (89%), anúncio pago e busca orgânica menos (79%). | **As respostas ficam mais lentas conforme o negócio cresce**: de 21 h para 29 h nos feedbacks comuns e de 5 h para 13 h nos relatos de dor, enquanto os alunos ativos foram de 28 para 213 por mês. |
 | ![Retenção, janeiro x outros meses](docs/img/retention_january_vs_rest.png) | ![Ganho de força por nível](docs/img/strength_gain_by_level.png) |
-| **Quem entra em janeiro desiste mais rápido.** No 6º mês, 17% ainda treinam, contra 35% das outras coortes. | **Iniciantes ganham ~33% de 1RM estimado em 24 semanas**, intermediários ~8% e avançados ~2%: o retorno decrescente esperado. |
+| **Quem entra em janeiro desiste mais rápido.** No 6º mês, 23% ainda treinam, contra 39% das outras coortes. | **Iniciantes ganham ~33% de 1RM estimado em 24 semanas**, intermediários ~9% e avançados ~2%: o retorno decrescente esperado. |
 | ![Risco relativo de dor](docs/img/pain_relative_risk.png) | |
-| **A dor na articulação que o exercício exige é 2,6 a 4,9 vezes mais frequente** nos treinos com esse exercício: uma lista de revisão para o treinador (correlação, não diagnóstico). | |
+| **A dor na articulação que o exercício exige é 3,0 a 4,4 vezes mais frequente** nos treinos com esse exercício: uma lista de revisão para o treinador (correlação, não diagnóstico). | |
 
 **Trocas de exercício:** 6% das séries são feitas num exercício alternativo.
-Sobe para 15% em barras e máquinas no horário de pico (contra 4% fora dele)
-e para 37% nas três semanas depois de uma dor na articulação que o exercício
+Sobe para 14% em barras e máquinas no horário de pico (contra 4% fora dele)
+e para 36% nas três semanas depois de uma dor na articulação que o exercício
 exige.
 
+**Campanhas de banner:** um banner de desafio de treino na aba de treinos
+aumenta os treinos por aluno ativo em cerca de 3,5% em relação às semanas
+anteriores, contra 0,3% dos banners na aba de cursos (o controle): um efeito
+líquido de cerca de 3 pontos. Um "antes e depois" simples esconde isso: as
+duas campanhas que encostam nas festas de fim de ano mostram −39% e +22% só
+pela sazonalidade, por isso são marcadas e deixadas de fora.
+
 **Qualidade dos dados**, medida contra o gabarito dos erros injetados:
-**100%** das 2.590 séries duplicadas removidas e **100%** dos 428 erros de
+**100%** das 2.734 séries duplicadas removidas e **99,5%** dos 443 erros de
 digitação de carga (42,5 kg digitado como 425) encontrados e corrigidos,
 **sem nenhum falso positivo**.
 
@@ -71,7 +78,7 @@ flowchart LR
 | Gerar | [`src/fitness_analytics/simulate.py`](src/fitness_analytics/simulate.py) | Alunos do cadastro ao último treino, com comportamento realista (abaixo). |
 | Sujar | [`anomalies.py`](src/fitness_analytics/anomalies.py) | Injeta duplicatas de sincronização e erros de vírgula, e grava um gabarito do que injetou. |
 | Extrair e carregar | [`load.py`](src/fitness_analytics/load.py) | Carrega cada CSV em `raw.*` como texto, sem mexer. |
-| Transformar | [`transform/`](transform/) | dbt: `staging` → `intermediate` → `marts`, com 195 testes de dados e testes unitários. |
+| Transformar | [`transform/`](transform/) | dbt: `staging` → `intermediate` → `marts`, com 208 testes de dados e testes unitários. |
 | Analisar | [`transform/analyses/`](transform/analyses/) · [`reports/`](reports/make_charts.py) | Perguntas de negócio em SQL e os gráficos acima. |
 
 ### Modelo de dados de origem
@@ -90,6 +97,7 @@ erDiagram
     sessions ||--o{ set_logs : registra
     workout_exercises ||--o{ set_logs : "série de"
     sessions ||--o| session_feedback : "opcional, respondido pelo treinador"
+    in_app_banners
 ```
 
 ### Marts
@@ -112,6 +120,7 @@ erDiagram
 | `mart_coach_daily_snapshot` | dia | a tela inicial do treinador em cada dia: alunos ativos, esperando o treinador, programas que terminam em 7 dias, treinos da semana, cadastros e formulários recentes |
 | `mart_coach_queue` | aluno | quem espera acesso, o primeiro programa ou um novo, de quem espera há mais tempo |
 | `mart_coach_response_monthly` | mês | feedbacks que precisam de atenção, respostas, mediana de horas até responder (dor primeiro), pendentes |
+| `mart_banner_campaigns` | banner | treinos por aluno ativo por semana durante a campanha vs. antes; banners da aba de cursos como controle; janelas nas festas marcadas |
 | `mart_data_quality` | verificação | o que estava errado nos dados brutos e o que foi feito |
 
 ---
@@ -170,6 +179,9 @@ sempre gera exatamente os mesmos dados (um teste confere isso).
   cai com o tempo, nas festas de fim de ano e depois de dor; o risco semanal
   de desistir sobe com semanas fracas e dor, e depende do canal de aquisição
   e do mês de entrada.
+- **Campanhas de banner.** De tempos em tempos o treinador põe um banner de
+  texto por uma ou duas semanas: um desafio na aba de treinos aumenta um
+  pouco a frequência; um banner na aba de cursos, não.
 - **Registro opcional.** Dá para finalizar o treino sem registrar nenhuma
   série, deixar a carga em zero e relatar dor sem dizer onde.
 - **Feedback.** Opcional, pulado cada vez mais com o tempo. O treinador lê e
@@ -223,7 +235,7 @@ sempre gera exatamente os mesmos dados (um teste confere isso).
 | Tipo | Onde | Exemplos |
 |---|---|---|
 | Testes genéricos do dbt | `models/**/_*.yml` | unique, not_null, relationships, accepted_values, `between` e `unique_combination` próprios |
-| Testes específicos do dbt | [`transform/tests/`](transform/tests/) | nenhum treino antes do cadastro nem sem acesso válido, programas e períodos de acesso sem sobreposição, etapas da entrada em ordem, trocas só para alternativas listadas, treinos de dias fixos nos seus dias, volume que fecha entre as tabelas fato |
+| Testes específicos do dbt | [`transform/tests/`](transform/tests/) | nenhum treino antes do cadastro nem sem acesso válido, programas e períodos de acesso sem sobreposição, etapas da entrada em ordem, trocas só para alternativas listadas, um banner por aba de cada vez, treinos de dias fixos nos seus dias, volume que fecha entre as tabelas fato |
 | Testes unitários do dbt | `_app__models.yml`, `_int__models.yml` | a deduplicação mantém a primeira cópia; 425 → 42,5, 4000 → excluído, 0 → não informado |
 | Contrato da origem | [`tests/test_source_schema.py`](tests/test_source_schema.py) | os dados gerados respeitam todas as regras; duplicatas, cargas absurdas e feedback inválido as violam |
 | Gerador | [`tests/test_generator.py`](tests/test_generator.py) | determinismo, ordem da entrada, acesso válido, dias fixos, horários do treinador, a carga sobe para quem continua treinando |
