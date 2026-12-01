@@ -100,6 +100,23 @@ models:
                 to: ref('stg_app__workout_exercises')
                 field: workout_exercise_id
 
+  - name: stg_app__in_app_banners
+    description: Text-only banner campaigns scheduled by the coach on a tab of the app.
+    columns:
+      - name: banner_id
+        data_tests: [unique, not_null]
+      - name: placement
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [workouts_tab, courses_tab]
+      - name: campaign_days
+        data_tests:
+          - between:
+              arguments:
+                min_value: 1
+                max_value: 365
+
   - name: stg_app__programs
     description: Programs prescribed by the coach, one student each.
     columns:

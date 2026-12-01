@@ -249,6 +249,21 @@ models:
                 min_value: 0
                 max_value: 1000
 
+  - name: mart_banner_campaigns
+    description: >
+      Workouts per active student per week during each banner campaign vs. the
+      same number of days before it; courses-tab banners act as a placebo.
+    columns:
+      - name: banner_id
+        data_tests: [unique, not_null]
+      - name: lift
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: -1
+                max_value: 5
+
   - name: mart_data_quality
     description: Scorecard of the problems found in the raw export and the action taken.
     columns:

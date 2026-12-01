@@ -29,6 +29,10 @@ sources:
           - unique_combination:
               arguments:
                 columns: [workout_exercise_id, exercise_id]
+      - name: in_app_banners
+        columns:
+          - name: banner_id
+            data_tests: [unique, not_null]
       - name: programs
         columns:
           - name: program_id
