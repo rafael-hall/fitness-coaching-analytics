@@ -51,11 +51,24 @@ def test_schema_rejects_invalid_feedback(con, tmp_path, dataset):
     _load(con, tmp_path, dataset.tables)
     session_id = dataset["sessions"][0]["session_id"]
     con.execute("delete from session_feedback where session_id = ?", [session_id])
-    with pytest.raises(duckdb.ConstraintException):  # pain without an area
-        con.execute(
-            "insert into session_feedback values (?, 7, true, null, 3, now())", [session_id]
-        )
-    with pytest.raises(duckdb.ConstraintException):  # RPE out of range
-        con.execute(
-            "insert into session_feedback values (?, 11, false, null, null, now())", [session_id]
-        )
+    insert = (
+        "insert into session_feedback (session_id, rpe, had_pain, pain_area, pain_intensity, "
+        "coach_reply, submitted_at) values (?, ?, ?, ?, ?, ?, now())"
+    )
+    # pain without an area is allowed (the student may not say where)
+    con.execute(insert, [session_id, 7, True, None, None, None])
+    con.execute("delete from session_feedback where session_id = ?", [session_id])
+    invalid = [
+        [session_id, 7, False, "knee", None, None],  # area without pain
+        [session_id, 11, False, None, None, None],  # RPE out of range
+        [session_id, 7, False, None, None, "Thanks!"],  # reply without a reply date
+    ]
+    for values in invalid:
+        with pytest.raises(duckdb.ConstraintException):
+            con.execute(insert, values)
+
+
+def test_schema_rejects_negative_or_huge_loads(con, tmp_path, dataset):
+    _load(con, tmp_path, dataset.tables)
+    with pytest.raises(duckdb.ConstraintException):
+        con.execute("update set_logs set load_kg = 1200 where load_kg is not null")

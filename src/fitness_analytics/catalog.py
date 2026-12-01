@@ -120,6 +120,10 @@ WORKOUT_TEMPLATES: dict[str, list[str]] = {
     "Lower 2": ["hamstrings", "quads", "glutes", "quads", "core"],
 }
 
+# Optional extra workout, outside the planned rotation (done on a free day).
+EXTRA_WORKOUT = "Extra: Core and Glutes"
+WORKOUT_TEMPLATES[EXTRA_WORKOUT] = ["core", "core", "glutes"]
+
 SPLITS: dict[str, list[str]] = {
     "full_body": ["Full Body 1", "Full Body 2"],
     "push_pull_legs": ["Push", "Pull", "Legs"],

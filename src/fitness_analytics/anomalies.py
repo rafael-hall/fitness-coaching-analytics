@@ -27,7 +27,7 @@ def inject_anomalies(
     rng = random.Random(config.seed + 1)
     rows = [dict(r) for r in set_logs]
 
-    loaded = [r for r in rows if r["load_kg"] is not None]
+    loaded = [r for r in rows if r["load_kg"]]  # skips null and zero loads
     typos = rng.sample(loaded, round(len(loaded) * config.load_typo_rate))
     for row in typos:
         row["load_kg"] = round(float(row["load_kg"]) * 10, 2)  # type: ignore[arg-type]
