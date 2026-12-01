@@ -3,9 +3,10 @@ version: 2
 models:
   - name: int_set_logs__load_checked
     description: >
-      Deduplicated sets enriched with student and exercise, with load typos
-      detected (load_check) and repaired where possible (load_kg).
-      load_kg_raw keeps the value as typed.
+      Deduplicated sets enriched with student and the exercise actually
+      performed (the alternative when swapped), with load problems detected
+      (load_check) and repaired where possible (load_kg). load_kg_raw keeps
+      the value as typed.
     columns:
       - name: set_log_id
         data_tests: [unique, not_null]
@@ -14,7 +15,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [ok, no_load, decimal_shift, excluded]
+                values: [ok, no_load, zero_load, decimal_shift, excluded]
       - name: load_kg
         data_tests:
           - between:
@@ -31,6 +32,30 @@ models:
         data_tests: [unique, not_null]
       - name: is_churned
         data_tests: [not_null]
+      - name: lifecycle_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [not_onboarded, active, never_started, stopped_training,
+                         access_not_renewed, access_revoked]
+
+  - name: int_student_days
+    description: >
+      Student x day calendar of planned sessions (rotation prorated, fixed
+      days as 1/0), only on days with valid access.
+    columns:
+      - name: planned_sessions
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [student_id, day]
 
   - name: int_student_weeks
     description: Student x week spine with prorated planned sessions and sessions done.
@@ -51,7 +76,8 @@ unit_tests:
   - name: load_typo_is_divided_by_ten
     description: >
       425 kg among sets around 42.5 kg is a missed decimal point and becomes
-      42.5; 4000 kg cannot be explained that way and is excluded.
+      42.5; 4000 kg cannot be explained that way and is excluded; 0 kg means
+      "not informed"; a swapped exercise is compared with its own history.
     model: int_set_logs__load_checked
     given:
       - input: ref('stg_app__set_logs')
@@ -62,6 +88,8 @@ unit_tests:
           - {set_log_id: 4, session_id: 2, workout_exercise_id: 7, set_number: 2, load_kg: 45, reps: 9}
           - {set_log_id: 5, session_id: 2, workout_exercise_id: 7, set_number: 3, load_kg: 4000, reps: 8}
           - {set_log_id: 6, session_id: 2, workout_exercise_id: 8, set_number: 1, load_kg: null, reps: 12}
+          - {set_log_id: 7, session_id: 2, workout_exercise_id: 7, set_number: 4, load_kg: 0, reps: 8}
+          - {set_log_id: 8, session_id: 2, workout_exercise_id: 7, set_number: 5, load_kg: 20, reps: 12, performed_exercise_id: 3}
       - input: ref('stg_app__sessions')
         rows:
           - {session_id: 1, student_id: 100, session_date: 2026-01-05}
@@ -78,3 +106,5 @@ unit_tests:
         - {set_log_id: 4, load_kg: 45, load_check: ok}
         - {set_log_id: 5, load_kg: null, load_check: excluded}
         - {set_log_id: 6, load_kg: null, load_check: no_load}
+        - {set_log_id: 7, load_kg: null, load_check: zero_load}
+        - {set_log_id: 8, load_kg: 20, load_check: ok}

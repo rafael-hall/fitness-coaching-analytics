@@ -47,6 +47,59 @@ models:
               arguments:
                 values: [knee, lower_back, shoulder, none]
 
+  - name: stg_app__intake_submissions
+    description: Intake form submissions; the first one is an onboarding step.
+    columns:
+      - name: submission_id
+        data_tests: [unique, not_null]
+      - name: student_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__students')
+                field: student_id
+
+  - name: stg_app__coaching_access
+    description: >
+      Access periods granted manually by the coach. valid_until is the last day
+      the student can train (null = open: kept open after expiry).
+    columns:
+      - name: access_id
+        data_tests: [unique, not_null]
+      - name: student_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__students')
+                field: student_id
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [active, expired, revoked]
+      - name: period_days
+        data_tests:
+          - between:
+              arguments:
+                min_value: 1
+                max_value: 3700
+
+  - name: stg_app__workout_exercise_alternatives
+    description: Up to two alternatives the student may do instead of a prescribed exercise.
+    columns:
+      - name: alternative_position
+        data_tests:
+          - between:
+              arguments:
+                min_value: 1
+                max_value: 2
+      - name: workout_exercise_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__workout_exercises')
+                field: workout_exercise_id
+
   - name: stg_app__programs
     description: Programs prescribed by the coach, one student each.
     columns:
@@ -70,6 +123,11 @@ models:
           - accepted_values:
               arguments:
                 values: [active, completed, cancelled]
+      - name: schedule_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [sequence, fixed_days]
 
   - name: stg_app__workouts
     description: Workouts (A, B, C...) of a program, done in rotation.
@@ -166,7 +224,14 @@ models:
           - between:
               arguments:
                 min_value: 0
-                max_value: 100
+                max_value: 500
+      - name: performed_exercise_id
+        description: Set when the student did a listed alternative instead.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__exercises')
+                field: exercise_id
     data_tests:
       - unique_combination:
           arguments:

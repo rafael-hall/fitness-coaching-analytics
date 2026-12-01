@@ -16,6 +16,19 @@ sources:
         columns:
           - name: exercise_id
             data_tests: [unique, not_null]
+      - name: intake_submissions
+        columns:
+          - name: submission_id
+            data_tests: [unique, not_null]
+      - name: coaching_access
+        columns:
+          - name: access_id
+            data_tests: [unique, not_null]
+      - name: workout_exercise_alternatives
+        data_tests:
+          - unique_combination:
+              arguments:
+                columns: [workout_exercise_id, exercise_id]
       - name: programs
         columns:
           - name: program_id

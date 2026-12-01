@@ -8,6 +8,7 @@ with typed as (
         cast(set_log_id as integer)           as set_log_id,
         cast(session_id as integer)           as session_id,
         cast(workout_exercise_id as integer)  as workout_exercise_id,
+        cast(performed_exercise_id as integer) as performed_exercise_id,
         cast(set_number as integer)           as set_number,
         cast(load_kg as decimal(8, 2))        as load_kg,
         cast(reps as integer)                 as reps,
