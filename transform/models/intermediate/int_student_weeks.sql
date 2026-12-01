@@ -1,52 +1,23 @@
--- Student x week spine with planned and performed sessions.
--- Planned sessions are prorated by the days each program covers in the week
--- (programs start on any weekday), so partial weeks are not penalised.
+-- Student x week planned and performed sessions. Extra workouts sit outside
+-- the plan, so they count neither as planned nor as done.
 
-with programs as (
-    select
-        programs.student_id,
-        programs.program_id,
-        programs.sessions_per_week,
-        programs.start_date,
-        least(programs.end_date, activity.adherence_window_end) as end_date
-    from {{ ref('stg_app__programs') }} as programs
-    inner join {{ ref('int_student_activity') }} as activity
-        using (student_id)
-    where programs.start_date <= activity.adherence_window_end
-),
-
-program_weeks as (
-    select
-        *,
-        cast(unnest(generate_series(
-            date_trunc('week', start_date),
-            date_trunc('week', end_date),
-            interval 7 day
-        )) as date) as week_start
-    from programs
-),
-
-planned as (
-    select
-        student_id,
-        week_start,
-        sum(
-            sessions_per_week
-            * (datediff('day', greatest(start_date, week_start), least(end_date, week_start + 6)) + 1)
-            / 7.0
-        ) as planned_sessions
-    from program_weeks
+with planned as (
+    select student_id, week_start, sum(planned_sessions) as planned_sessions
+    from {{ ref('int_student_days') }}
+    where in_adherence_window
     group by student_id, week_start
 ),
 
 performed as (
     select
-        student_id,
-        cast(date_trunc('week', session_date) as date) as week_start,
+        sessions.student_id,
+        cast(date_trunc('week', sessions.session_date) as date) as week_start,
         count(*) as sessions_done,
-        count(*) filter (where is_completed) as sessions_completed
-    from {{ ref('stg_app__sessions') }}
-    group by student_id, cast(date_trunc('week', session_date) as date)
+        count(*) filter (where sessions.is_completed) as sessions_completed
+    from {{ ref('stg_app__sessions') }} as sessions
+    inner join {{ ref('stg_app__workouts') }} as workouts using (workout_id)
+    where not workouts.is_extra
+    group by all
 )
 
 select
